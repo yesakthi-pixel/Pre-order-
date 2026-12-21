@@ -25,7 +25,7 @@ def calculate_preopen_score(df):
             df[col], errors="coerce"
         ).fillna(0)
 
-    # Bid Ask Ratio
+    # Bid / Ask Ratio
     df["bid_ask_ratio"] = np.where(
         df["ask_qty"] > 0,
         df["bid_qty"] / df["ask_qty"],
@@ -44,14 +44,14 @@ def calculate_preopen_score(df):
 
     # Price Change
     df["change_rupees"] = (
-        df["indicative_price"] -
-        df["previous_close"]
+        df["indicative_price"]
+        - df["previous_close"]
     )
 
     df["change_percent"] = np.where(
         df["previous_close"] > 0,
-        df["change_rupees"] /
-        df["previous_close"] * 100,
+        df["change_rupees"]
+        / df["previous_close"] * 100,
         0
     )
 
@@ -75,9 +75,15 @@ def calculate_preopen_score(df):
         + df["price_score"] * 0.10
     )
 
-    return df.sort_values(
-        "ai_score", ascending=False
+    df = df.sort_values(
+        "ai_score",
+        ascending=False
     ).reset_index(drop=True)
+
+    # IMPORTANT: Rank creation
+    df["rank"] = range(1, len(df) + 1)
+
+    return df
 
 
 def calculate_trend_prediction(df):
@@ -91,8 +97,9 @@ def calculate_trend_prediction(df):
     ) * 20
 
     ratio_signal = np.tanh(
-        np.log1p(df["bid_ask_ratio"].clip(lower=0))
-        - np.log(2)
+        np.log1p(
+            df["bid_ask_ratio"].clip(lower=0)
+        ) - np.log(2)
     ) * 10
 
     df["uptrend_chance"] = (
@@ -123,5 +130,7 @@ def get_top_stocks(df, top_n=20):
     ranked = calculate_preopen_score(df)
 
     ranked = calculate_trend_prediction(ranked)
+
+    ranked["rank"] = range(1, len(ranked) + 1)
 
     return ranked.head(top_n)
