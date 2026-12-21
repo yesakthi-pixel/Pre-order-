@@ -14,7 +14,9 @@ st.set_page_config(
 )
 
 st.title("📈 AI PRE-OPEN SCANNER")
-st.caption("NSE Pre-Open | AI Combined Ranking")
+st.caption(
+    "NSE Pre-Open | AI Ranking | Trend Analysis"
+)
 
 ist = ZoneInfo("Asia/Kolkata")
 now = datetime.now(ist)
@@ -23,26 +25,25 @@ st.info(
     f"Market Time: {now.strftime('%d-%m-%Y %H:%M:%S')}"
 )
 
-if st.button("🔄 Fetch Pre-Open Data", type="primary"):
+if st.button("🔄 FETCH LIVE PRE-OPEN DATA"):
 
-    with st.spinner("Fetching NSE data..."):
+    with st.spinner("Analysing NSE market data..."):
 
         df = fetch_nse_preopen()
 
         if df.empty:
             st.error(
-                "NSE data unavailable. "
-                "Please retry later."
+                "NSE data unavailable. Please retry."
             )
 
         else:
             ranked = get_top_stocks(df, 20)
 
             st.success(
-                f"Received {len(df)} NSE records"
+                f"Successfully received {len(df)} records"
             )
 
-            st.subheader("🏆 Top 20 AI Ranked Stocks")
+            st.subheader("🏆 TOP 20 AI RANKED STOCKS")
 
             display_cols = [
                 "rank",
@@ -52,6 +53,11 @@ if st.button("🔄 Fetch Pre-Open Data", type="primary"):
                 "bid_ask_ratio",
                 "indicative_price",
                 "indicative_volume",
+                "change_rupees",
+                "change_percent",
+                "uptrend_chance",
+                "downtrend_chance",
+                "trend_signal",
                 "ai_score"
             ]
 
@@ -61,24 +67,53 @@ if st.button("🔄 Fetch Pre-Open Data", type="primary"):
             ]
 
             st.dataframe(
-                ranked[available],
+                ranked[available].round(2),
                 use_container_width=True,
                 hide_index=True
             )
 
+            st.subheader("📊 TREND ANALYSIS")
+
+            for _, stock in ranked.head(5).iterrows():
+
+                with st.expander(
+                    f"{int(stock['rank'])}. "
+                    f"{stock['symbol']} - "
+                    f"{stock['trend_signal']}"
+                ):
+
+                    c1, c2, c3 = st.columns(3)
+
+                    c1.metric(
+                        "Uptrend Chance",
+                        f"{stock['uptrend_chance']:.1f}%"
+                    )
+
+                    c2.metric(
+                        "Downtrend Chance",
+                        f"{stock['downtrend_chance']:.1f}%"
+                    )
+
+                    c3.metric(
+                        "Expected IEP Change",
+                        f"₹{stock['change_rupees']:.2f}",
+                        f"{stock['change_percent']:.2f}%"
+                    )
+
+                    st.write(
+                        f"AI Score: {stock['ai_score']:.2f}/100"
+                    )
+
             st.download_button(
-                "Download Ranking CSV",
+                "📥 Download AI Ranking CSV",
                 ranked.to_csv(index=False),
-                file_name="preopen_ranking.csv",
+                file_name="AI_Preopen_Ranking.csv",
                 mime="text/csv"
             )
 
-else:
-    st.warning(
-        "Press Fetch Pre-Open Data to start scanning."
-    )
+st.divider()
 
 st.caption(
-    "Data availability depends on NSE website access. "
-    "This scanner does not execute trades."
+    "AI Pre-Open Scanner | NSE Data | "
+    "Predictions are indicative, not guaranteed."
 )
