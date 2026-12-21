@@ -1,119 +1,274 @@
 
 import streamlit as st
 import pandas as pd
-from datetime import datetime
+
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 from nse_preopen_data import fetch_nse_preopen
 from preopen_scanner import get_top_stocks
 
+
 st.set_page_config(
-    page_title="AI Pre-Open Scanner",
+    page_title="AI PRE-OPEN SCANNER",
     page_icon="📈",
     layout="wide"
 )
 
-st.title("📈 AI PRE-OPEN SCANNER")
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def market_status():
+
+    now = datetime.now(IST)
+    current = now.time()
+
+    weekday = now.weekday() < 5
+
+    if not weekday:
+        return "WEEKEND / MARKET CLOSED"
+
+    if time(9, 0) <= current <= time(9, 10):
+        return "PRE-OPEN WINDOW"
+
+    if time(9, 10) < current < time(9, 15):
+        return "PRE-OPEN MATCHING / BUFFER"
+
+    if time(9, 15) <= current <= time(15, 30):
+        return "NORMAL MARKET"
+
+    return "MARKET CLOSED"
+
+
+st.title("📈 AI PRE-OPEN SCANNER V1.1")
+
 st.caption(
-    "NSE Pre-Open | AI Ranking | Trend Analysis"
+    "NSE All Stocks | AI Ranking | "
+    "Bid / Ask | Trend Analysis"
 )
 
-ist = ZoneInfo("Asia/Kolkata")
-now = datetime.now(ist)
+now = datetime.now(IST)
 
-st.info(
-    f"Market Time: {now.strftime('%d-%m-%Y %H:%M:%S')}"
+c1, c2, c3 = st.columns(3)
+
+c1.metric(
+    "INDIAN MARKET TIME",
+    now.strftime("%H:%M:%S")
 )
 
-if st.button("🔄 FETCH LIVE PRE-OPEN DATA"):
+c2.metric(
+    "MARKET STATUS",
+    market_status()
+)
 
-    with st.spinner("Analysing NSE market data..."):
+c3.metric(
+    "SCAN COVERAGE",
+    "NSE ALL STOCKS"
+)
 
-        df = fetch_nse_preopen()
+st.divider()
+
+st.subheader("🔎 PRE-OPEN SCANNER")
+
+top_n = st.selectbox(
+    "Number of stocks",
+    [10, 20, 30, 50],
+    index=1
+)
+
+if st.button(
+    "🔄 FETCH NSE PRE-OPEN DATA",
+    type="primary",
+    use_container_width=True
+):
+
+    with st.spinner("Connecting to NSE..."):
+
+        df, message = fetch_nse_preopen()
 
         if df.empty:
-            st.error(
-                "NSE data unavailable. Please retry."
+
+            st.error(message)
+
+            st.session_state.pop(
+                "ranked_data", None
             )
 
         else:
-            ranked = get_top_stocks(df, 20)
+
+            ranked = get_top_stocks(
+                df,
+                top_n=len(df)
+            )
+
+            st.session_state["ranked_data"] = ranked
+            st.session_state["fetch_time"] = (
+                datetime.now(IST)
+            )
+
+            st.session_state["source_message"] = message
 
             st.success(
-                f"Successfully received {len(df)} records"
+                f"NSE records received: {len(df)}"
             )
 
-            st.subheader("🏆 TOP 20 AI RANKED STOCKS")
 
-            display_cols = [
-                "rank",
-                "symbol",
-                "bid_qty",
-                "ask_qty",
-                "bid_ask_ratio",
-                "indicative_price",
-                "indicative_volume",
-                "change_rupees",
-                "change_percent",
-                "uptrend_chance",
-                "downtrend_chance",
-                "trend_signal",
-                "ai_score"
-            ]
+if "ranked_data" in st.session_state:
 
-            available = [
-                c for c in display_cols
-                if c in ranked.columns
-            ]
+    ranked = st.session_state["ranked_data"]
 
-            st.dataframe(
-                ranked[available].round(2),
-                use_container_width=True,
-                hide_index=True
+    fetch_time = st.session_state["fetch_time"]
+
+    st.divider()
+
+    st.subheader("🏆 TOP AI RANKED STOCKS")
+
+    st.caption(
+        "Last fetched: "
+        + fetch_time.strftime("%d-%m-%Y %H:%M:%S")
+    )
+
+    current_status = market_status()
+
+    if current_status not in [
+        "PRE-OPEN WINDOW"
+    ]:
+        st.warning(
+            "Pre-open session is not currently active. "
+            "These records may be an earlier snapshot. "
+            "Do not treat them as live trading signals."
+        )
+
+    # Top 20
+    top = ranked.head(top_n).copy()
+
+    display_cols = [
+        "rank",
+        "symbol",
+        "bid_qty",
+        "ask_qty",
+        "bid_ask_ratio",
+        "indicative_price",
+        "indicative_volume",
+        "change_rupees",
+        "change_percent",
+        "uptrend_chance",
+        "downtrend_chance",
+        "trend_signal",
+        "gap_signal",
+        "ai_score"
+    ]
+
+    available = [
+        col for col in display_cols
+        if col in top.columns
+    ]
+
+    st.dataframe(
+        top[available].round(2),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.divider()
+
+    st.subheader("📊 TREND ANALYSIS")
+
+    for _, stock in top.head(10).iterrows():
+
+        symbol = stock.get("symbol", "UNKNOWN")
+
+        trend = stock.get(
+            "trend_signal", "NEUTRAL"
+        )
+
+        with st.expander(
+            f"#{int(stock['rank'])} {symbol} | {trend}"
+        ):
+
+            a, b, c = st.columns(3)
+
+            a.metric(
+                "Uptrend Score",
+                f"{stock['uptrend_chance']:.1f}%"
             )
 
-            st.subheader("📊 TREND ANALYSIS")
-
-            for _, stock in ranked.head(5).iterrows():
-
-                with st.expander(
-                    f"{int(stock['rank'])}. "
-                    f"{stock['symbol']} - "
-                    f"{stock.get('trend_signal', 'NEUTRAL')}"
-                ):
-
-                    c1, c2, c3 = st.columns(3)
-
-                    c1.metric(
-                        "Uptrend Chance",
-                        f"{stock['uptrend_chance']:.1f}%"
-                    )
-
-                    c2.metric(
-                        "Downtrend Chance",
-                        f"{stock['downtrend_chance']:.1f}%"
-                    )
-
-                    c3.metric(
-                        "Expected IEP Change",
-                        f"₹{stock['change_rupees']:.2f}",
-                        f"{stock['change_percent']:.2f}%"
-                    )
-
-                    st.write(
-                        f"AI Score: {stock['ai_score']:.2f}/100"
-                    )
-
-            st.download_button(
-                "📥 Download AI Ranking CSV",
-                ranked.to_csv(index=False),
-                file_name="AI_Preopen_Ranking.csv",
-                mime="text/csv"
+            b.metric(
+                "Downtrend Score",
+                f"{stock['downtrend_chance']:.1f}%"
             )
+
+            c.metric(
+                "AI Ranking Score",
+                f"{stock['ai_score']:.1f}/100"
+            )
+
+            x, y, z = st.columns(3)
+
+            x.metric(
+                "IEP Change",
+                f"₹{stock['change_rupees']:.2f}"
+            )
+
+            y.metric(
+                "Change %",
+                f"{stock['change_percent']:.2f}%"
+            )
+
+            z.metric(
+                "Gap Signal",
+                stock["gap_signal"]
+            )
+
+            st.write(
+                f"Bid Quantity: {stock['bid_qty']:,.0f}"
+            )
+
+            st.write(
+                f"Ask Quantity: {stock['ask_qty']:,.0f}"
+            )
+
+            st.write(
+                f"Bid / Ask Ratio: "
+                f"{stock['bid_ask_ratio']:.2f}"
+            )
+
+    st.divider()
+
+    st.subheader("📥 DOWNLOAD REPORT")
+
+    csv = ranked.head(top_n).to_csv(index=False)
+
+    st.download_button(
+        "Download Top Stocks CSV",
+        data=csv,
+        file_name="AI_Preopen_Top_Stocks.csv",
+        mime="text/csv",
+        use_container_width=True
+    )
+
+    st.caption(
+        "Uptrend/Downtrend percentages are heuristic "
+        "directional scores, not statistically validated "
+        "probabilities or guaranteed forecasts."
+    )
+
+else:
+
+    st.info(
+        "Press FETCH NSE PRE-OPEN DATA to begin."
+    )
+
+    st.write(
+        "Pre-open data is intended for the morning "
+        "auction session."
+    )
+
 
 st.divider()
 
 st.caption(
-    "AI Pre-Open Scanner | NSE Data | "
-    "Predictions are indicative, not guaranteed."
+    "AI PRE-OPEN SCANNER | Version 1.1 | "
+    "NSE data source | Not investment advice"
 )
