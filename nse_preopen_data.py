@@ -25,7 +25,6 @@ def fetch_nse_preopen():
     session.headers.update(HEADERS)
 
     try:
-        # NSE website session initialization
         session.get(
             "https://www.nseindia.com/",
             timeout=15
@@ -37,12 +36,9 @@ def fetch_nse_preopen():
         )
 
         response.raise_for_status()
+
         payload = response.json()
-
         rows = payload.get("data", [])
-
-        if not rows:
-            return pd.DataFrame()
 
         records = []
 
@@ -50,11 +46,13 @@ def fetch_nse_preopen():
 
             meta = item.get("metadata", {})
             detail = item.get("detail", {})
-            preopen = detail.get("preOpenMarket", {})
+            preopen = detail.get(
+                "preOpenMarket", {}
+            )
 
             records.append({
-                "symbol": meta.get("symbol"),
-                "company": meta.get("companyName"),
+                "symbol": meta.get("symbol", ""),
+                "company": meta.get("companyName", ""),
                 "bid_qty": preopen.get(
                     "totalBuyQuantity", 0
                 ),
@@ -75,5 +73,5 @@ def fetch_nse_preopen():
         return pd.DataFrame(records)
 
     except Exception as e:
-        st.error(f"NSE Data Error: {e}")
+        st.error(f"NSE Connection Error: {e}")
         return pd.DataFrame()
