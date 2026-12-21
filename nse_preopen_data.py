@@ -21,22 +21,27 @@ HEADERS = {
 }
 
 
-def to_number(value):
+def number(value):
+
     try:
         if value is None:
             return 0.0
+
         if isinstance(value, str):
             value = value.replace(",", "").strip()
+
         return float(value)
+
     except (ValueError, TypeError):
         return 0.0
 
 
 def fetch_nse_preopen():
 
-    empty_df = pd.DataFrame()
+    empty = pd.DataFrame()
 
     try:
+
         session = requests.Session()
         session.headers.update(HEADERS)
 
@@ -53,10 +58,11 @@ def fetch_nse_preopen():
         response.raise_for_status()
 
         payload = response.json()
+
         rows = payload.get("data", [])
 
         if not isinstance(rows, list):
-            return empty_df, "Invalid NSE response"
+            return empty, "Invalid NSE response"
 
         records = []
 
@@ -85,52 +91,52 @@ def fetch_nse_preopen():
             if not isinstance(ladder, list):
                 ladder = []
 
-            bid_qty = to_number(
+            bid_qty = number(
                 market.get("totalBuyQuantity")
             )
 
-            ask_qty = to_number(
+            ask_qty = number(
                 market.get("totalSellQuantity")
             )
 
             if bid_qty == 0:
                 bid_qty = sum(
-                    to_number(x.get("buyQty"))
+                    number(x.get("buyQty"))
                     for x in ladder
                     if isinstance(x, dict)
                 )
 
             if ask_qty == 0:
                 ask_qty = sum(
-                    to_number(x.get("sellQty"))
+                    number(x.get("sellQty"))
                     for x in ladder
                     if isinstance(x, dict)
                 )
 
-            bid_levels = [
+            bids = [
                 x for x in ladder
                 if isinstance(x, dict)
-                and to_number(x.get("buyQty")) > 0
+                and number(x.get("buyQty")) > 0
             ]
 
-            ask_levels = [
+            asks = [
                 x for x in ladder
                 if isinstance(x, dict)
-                and to_number(x.get("sellQty")) > 0
+                and number(x.get("sellQty")) > 0
             ]
 
             best_bid = max(
                 [
-                    to_number(x.get("price"))
-                    for x in bid_levels
+                    number(x.get("price"))
+                    for x in bids
                 ],
                 default=0
             )
 
             best_ask = min(
                 [
-                    to_number(x.get("price"))
-                    for x in ask_levels
+                    number(x.get("price"))
+                    for x in asks
                 ],
                 default=0
             )
@@ -142,19 +148,19 @@ def fetch_nse_preopen():
                 "ask_qty": ask_qty,
                 "best_bid": best_bid,
                 "best_ask": best_ask,
-                "indicative_price": to_number(
+                "indicative_price": number(
                     market.get("IEP")
                 ),
-                "indicative_volume": to_number(
+                "indicative_volume": number(
                     market.get("totalTradedVolume")
                 ),
-                "previous_close": to_number(
+                "previous_close": number(
                     meta.get("previousClose")
                 )
             })
 
         if not records:
-            return empty_df, "NSE returned zero valid records"
+            return empty, "No valid NSE records"
 
         df = pd.DataFrame(records)
 
@@ -162,16 +168,18 @@ def fetch_nse_preopen():
             subset=["symbol"]
         ).reset_index(drop=True)
 
+        # Local retrieval timestamp, not exchange timestamp
+        df["retrieved_at_ist"] = datetime.now(
+            ZoneInfo("Asia/Kolkata")
+        ).strftime("%Y-%m-%d %H:%M:%S")
+
         return df, "SUCCESS"
 
     except requests.exceptions.HTTPError as e:
-        return empty_df, f"NSE HTTP Error: {e}"
+        return empty, f"NSE HTTP Error: {e}"
 
     except requests.exceptions.RequestException as e:
-        return empty_df, f"NSE Network Error: {e}"
-
-    except (ValueError, TypeError, KeyError) as e:
-        return empty_df, f"NSE Data Error: {e}"
+        return empty, f"NSE Network Error: {e}"
 
     except Exception as e:
-        return empty_df, f"Unexpected Error: {e}"
+        return empty, f"NSE Data Error: {e}"
