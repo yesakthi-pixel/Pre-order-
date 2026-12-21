@@ -1,5 +1,11 @@
 
 import streamlit as st
+import pandas as pd
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from nse_preopen_data import fetch_nse_preopen
+from preopen_scanner import get_top_stocks
 
 st.set_page_config(
     page_title="AI Pre-Open Scanner",
@@ -8,23 +14,71 @@ st.set_page_config(
 )
 
 st.title("📈 AI PRE-OPEN SCANNER")
+st.caption("NSE Pre-Open | AI Combined Ranking")
 
-st.caption(
-    "NSE + BSE | Pre-Open Market Intelligence"
+ist = ZoneInfo("Asia/Kolkata")
+now = datetime.now(ist)
+
+st.info(
+    f"Market Time: {now.strftime('%d-%m-%Y %H:%M:%S')}"
 )
 
-st.info("Scanner setup started successfully.")
+if st.button("🔄 Fetch Pre-Open Data", type="primary"):
 
-st.subheader("Market Overview")
+    with st.spinner("Fetching NSE data..."):
 
-col1, col2, col3 = st.columns(3)
+        df = fetch_nse_preopen()
 
-col1.metric("Market", "NSE + BSE")
-col2.metric("Scan Time", "09:07 AM")
-col3.metric("AI Ranking", "Top 20")
+        if df.empty:
+            st.error(
+                "NSE data unavailable. "
+                "Please retry later."
+            )
 
-st.subheader("Pre-Open Stock Signals")
+        else:
+            ranked = get_top_stocks(df, 20)
 
-st.write(
-    "Live market data connection will be added in the next step."
+            st.success(
+                f"Received {len(df)} NSE records"
+            )
+
+            st.subheader("🏆 Top 20 AI Ranked Stocks")
+
+            display_cols = [
+                "rank",
+                "symbol",
+                "bid_qty",
+                "ask_qty",
+                "bid_ask_ratio",
+                "indicative_price",
+                "indicative_volume",
+                "ai_score"
+            ]
+
+            available = [
+                c for c in display_cols
+                if c in ranked.columns
+            ]
+
+            st.dataframe(
+                ranked[available],
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.download_button(
+                "Download Ranking CSV",
+                ranked.to_csv(index=False),
+                file_name="preopen_ranking.csv",
+                mime="text/csv"
+            )
+
+else:
+    st.warning(
+        "Press Fetch Pre-Open Data to start scanning."
+    )
+
+st.caption(
+    "Data availability depends on NSE website access. "
+    "This scanner does not execute trades."
 )
