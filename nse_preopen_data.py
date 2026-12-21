@@ -58,11 +58,10 @@ def fetch_nse_preopen():
         response.raise_for_status()
 
         payload = response.json()
-
         rows = payload.get("data", [])
 
         if not isinstance(rows, list):
-            return empty, "Invalid NSE response"
+            return empty, "Invalid NSE response structure"
 
         records = []
 
@@ -125,29 +124,19 @@ def fetch_nse_preopen():
                 and number(x.get("sellQty")) > 0
             ]
 
-            best_bid = max(
-                [
-                    number(x.get("price"))
-                    for x in bids
-                ],
-                default=0
-            )
-
-            best_ask = min(
-                [
-                    number(x.get("price"))
-                    for x in asks
-                ],
-                default=0
-            )
-
             records.append({
                 "symbol": symbol,
                 "company": meta.get("companyName", ""),
                 "bid_qty": bid_qty,
                 "ask_qty": ask_qty,
-                "best_bid": best_bid,
-                "best_ask": best_ask,
+                "best_bid": max(
+                    [number(x.get("price")) for x in bids],
+                    default=0
+                ),
+                "best_ask": min(
+                    [number(x.get("price")) for x in asks],
+                    default=0
+                ),
                 "indicative_price": number(
                     market.get("IEP")
                 ),
@@ -160,7 +149,7 @@ def fetch_nse_preopen():
             })
 
         if not records:
-            return empty, "No valid NSE records"
+            return empty, "No NSE records received"
 
         df = pd.DataFrame(records)
 
@@ -168,18 +157,14 @@ def fetch_nse_preopen():
             subset=["symbol"]
         ).reset_index(drop=True)
 
-        # Local retrieval timestamp, not exchange timestamp
         df["retrieved_at_ist"] = datetime.now(
             ZoneInfo("Asia/Kolkata")
         ).strftime("%Y-%m-%d %H:%M:%S")
 
         return df, "SUCCESS"
 
-    except requests.exceptions.HTTPError as e:
-        return empty, f"NSE HTTP Error: {e}"
-
     except requests.exceptions.RequestException as e:
-        return empty, f"NSE Network Error: {e}"
+        return empty, f"NSE Connection Error: {e}"
 
     except Exception as e:
-        return empty, f"NSE Data Error: {e}"
+        return empty, f"NSE Data Error: {type(e).__name__}: {e}"
