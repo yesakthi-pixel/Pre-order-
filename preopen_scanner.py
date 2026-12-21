@@ -2,50 +2,43 @@
 import pandas as pd
 import numpy as np
 
-
-REQUIRED_COLUMNS = [
+REQUIRED = [
     "symbol", "bid_qty", "ask_qty",
     "indicative_volume", "indicative_price",
     "previous_close"
 ]
 
+OUTPUT_COLUMNS = [
+    "rank", "symbol", "company",
+    "bid_qty", "ask_qty", "bid_ask_ratio",
+    "indicative_price", "indicative_volume",
+    "previous_close", "change_rupees",
+    "change_percent", "bid_imbalance",
+    "ai_score", "uptrend_score",
+    "downtrend_score", "trend_signal",
+    "gap_signal", "data_quality"
+]
+
 
 def prepare_data(df):
+
     df = df.copy()
 
-    for col in REQUIRED_COLUMNS:
+    for col in REQUIRED:
         if col not in df.columns:
             df[col] = "" if col == "symbol" else 0
 
-    for col in REQUIRED_COLUMNS[1:]:
+    if "company" not in df.columns:
+        df["company"] = ""
+
+    for col in REQUIRED[1:]:
         df[col] = pd.to_numeric(
             df[col], errors="coerce"
         ).fillna(0)
 
     df["symbol"] = df["symbol"].fillna("").astype(str)
+    df["company"] = df["company"].fillna("").astype(str)
 
-    # Data quality validation
-    df["data_quality"] = np.select(
-        [
-            df["bid_qty"] <= 0,
-            df["ask_qty"] <= 0,
-            df["indicative_volume"] <= 0,
-            df["indicative_price"] <= 0,
-            df["previous_close"] <= 0
-        ],
-        [
-            "INVALID BID",
-            "INVALID ASK",
-            "NO VOLUME",
-            "INVALID IEP",
-            "INVALID CLOSE"
-        ],
-        default="VALID"
-    )
-
-    df["eligible"] = df["data_quality"] == "VALID"
-
-    # Do not manufacture a ratio for zero ask quantity
     df["bid_ask_ratio"] = np.where(
         df["ask_qty"] > 0,
         df["bid_qty"] / df["ask_qty"],
@@ -56,8 +49,7 @@ def prepare_data(df):
 
     df["bid_imbalance"] = np.where(
         total > 0,
-        (df["bid_qty"] - df["ask_qty"])
-        / total * 100,
+        (df["bid_qty"] - df["ask_qty"]) / total * 100,
         0
     )
 
@@ -67,10 +59,33 @@ def prepare_data(df):
 
     df["change_percent"] = np.where(
         df["previous_close"] > 0,
-        df["change_rupees"]
-        / df["previous_close"] * 100,
+        df["change_rupees"] / df["previous_close"] * 100,
         0
     )
+
+    conditions = [
+        df["symbol"].eq(""),
+        df["bid_qty"].le(0),
+        df["ask_qty"].le(0),
+        df["indicative_volume"].le(0),
+        df["indicative_price"].le(0),
+        df["previous_close"].le(0)
+    ]
+
+    labels = [
+        "INVALID SYMBOL",
+        "INVALID BID",
+        "INVALID ASK",
+        "NO VOLUME",
+        "INVALID IEP",
+        "INVALID CLOSE"
+    ]
+
+    df["data_quality"] = np.select(
+        conditions, labels, default="VALID"
+    )
+
+    df["eligible"] = df["data_quality"].eq("VALID")
 
     df["gap_signal"] = np.select(
         [
@@ -84,17 +99,24 @@ def prepare_data(df):
     return df
 
 
+def empty_result():
+
+    return pd.DataFrame(columns=OUTPUT_COLUMNS)
+
+
 def calculate_preopen_score(df):
 
-    df = prepare_data(df)
+    prepared = prepare_data(df)
 
-    valid = df[df["eligible"]].copy()
+    valid = prepared[
+        prepared["eligible"]
+    ].copy()
 
     if valid.empty:
-        return valid
+        return empty_result()
 
     def percentile(series):
-        return series.rank(pct=True) * 100
+        return series.rank(pct=True).fillna(0) * 100
 
     valid["volume_score"] = percentile(
         valid["indicative_volume"]
@@ -138,29 +160,30 @@ def calculate_trend_prediction(df):
     df = df.copy()
 
     if df.empty:
+        for col in [
+            "uptrend_score",
+            "downtrend_score",
+            "trend_signal"
+        ]:
+            df[col] = pd.Series(dtype=float if "score" in col else str)
+
         return df
 
-    imbalance_signal = (
-        df["bid_imbalance"].clip(-100, 100) * 0.20
-    )
+    imbalance = df["bid_imbalance"].clip(-100, 100)
 
-    price_signal = (
-        np.tanh(
-            df["change_percent"].clip(-10, 10) / 2
-        ) * 20
-    )
+    price_signal = np.tanh(
+        df["change_percent"].clip(-10, 10) / 2
+    ) * 20
 
-    ratio_signal = (
-        np.tanh(
-            np.log1p(
-                df["bid_ask_ratio"].clip(lower=0)
-            ) - np.log(2)
-        ) * 10
-    )
+    ratio_signal = np.tanh(
+        np.log1p(
+            df["bid_ask_ratio"].fillna(0).clip(lower=0)
+        ) - np.log(2)
+    ) * 10
 
     score = (
         50
-        + imbalance_signal
+        + imbalance * 0.20
         + price_signal
         + ratio_signal
     ).clip(0, 100)
@@ -173,14 +196,10 @@ def calculate_trend_prediction(df):
             score >= 60,
             score <= 40
         ],
-        [
-            "BULLISH BIAS",
-            "BEARISH BIAS"
-        ],
+        ["BULLISH BIAS", "BEARISH BIAS"],
         default="NEUTRAL"
     )
 
-    # These are heuristic scores, not probabilities.
     return df
 
 
@@ -189,6 +208,15 @@ def get_top_stocks(df, top_n=20):
     ranked = calculate_preopen_score(df)
 
     ranked = calculate_trend_prediction(ranked)
+
+    if ranked.empty:
+        return empty_result()
+
+    ranked = ranked.sort_values(
+        "ai_score", ascending=False
+    ).reset_index(drop=True)
+
+    ranked["rank"] = range(1, len(ranked) + 1)
 
     return ranked.head(top_n).copy()
 
