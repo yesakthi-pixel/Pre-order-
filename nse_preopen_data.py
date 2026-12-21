@@ -25,10 +25,8 @@ def to_number(value):
     try:
         if value is None:
             return 0.0
-
         if isinstance(value, str):
             value = value.replace(",", "").strip()
-
         return float(value)
     except (ValueError, TypeError):
         return 0.0
@@ -36,10 +34,12 @@ def to_number(value):
 
 def fetch_nse_preopen():
 
-    session = requests.Session()
-    session.headers.update(HEADERS)
+    empty_df = pd.DataFrame()
 
     try:
+        session = requests.Session()
+        session.headers.update(HEADERS)
+
         session.get(
             "https://www.nseindia.com/",
             timeout=15
@@ -56,11 +56,14 @@ def fetch_nse_preopen():
         rows = payload.get("data", [])
 
         if not isinstance(rows, list):
-            raise ValueError("Unexpected NSE data format")
+            return empty_df, "Invalid NSE response"
 
         records = []
 
         for item in rows:
+
+            if not isinstance(item, dict):
+                continue
 
             meta = item.get("metadata") or {}
             detail = item.get("detail") or {}
@@ -77,7 +80,6 @@ def fetch_nse_preopen():
             if not symbol:
                 continue
 
-            # Pre-open price ladder
             ladder = market.get("preopen") or []
 
             if not isinstance(ladder, list):
@@ -91,7 +93,6 @@ def fetch_nse_preopen():
                 market.get("totalSellQuantity")
             )
 
-            # Calculate quantities from ladder if totals absent
             if bid_qty == 0:
                 bid_qty = sum(
                     to_number(x.get("buyQty"))
@@ -106,7 +107,6 @@ def fetch_nse_preopen():
                     if isinstance(x, dict)
                 )
 
-            # Best visible bid and ask prices
             bid_levels = [
                 x for x in ladder
                 if isinstance(x, dict)
@@ -120,12 +120,18 @@ def fetch_nse_preopen():
             ]
 
             best_bid = max(
-                [to_number(x.get("price")) for x in bid_levels],
+                [
+                    to_number(x.get("price"))
+                    for x in bid_levels
+                ],
                 default=0
             )
 
             best_ask = min(
-                [to_number(x.get("price")) for x in ask_levels],
+                [
+                    to_number(x.get("price"))
+                    for x in ask_levels
+                ],
                 default=0
             )
 
@@ -148,24 +154,24 @@ def fetch_nse_preopen():
             })
 
         if not records:
-            return pd.DataFrame(), "No NSE records found"
+            return empty_df, "NSE returned zero valid records"
 
         df = pd.DataFrame(records)
 
         df = df.drop_duplicates(
             subset=["symbol"]
-        )
+        ).reset_index(drop=True)
 
         return df, "SUCCESS"
 
     except requests.exceptions.HTTPError as e:
-        return pd.DataFrame(), f"NSE HTTP Error: {e}"
+        return empty_df, f"NSE HTTP Error: {e}"
 
     except requests.exceptions.RequestException as e:
-        return pd.DataFrame(), f"NSE Network Error: {e}"
+        return empty_df, f"NSE Network Error: {e}"
 
     except (ValueError, TypeError, KeyError) as e:
-        return pd.DataFrame(), f"NSE Data Error: {e}"
+        return empty_df, f"NSE Data Error: {e}"
 
     except Exception as e:
-        return pd.DataFrame(), f"Unexpected Error: {e}"
+        return empty_df, f"Unexpected Error: {e}"
