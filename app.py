@@ -79,7 +79,7 @@ if st.button("🔄 FETCH LIVE PRE-OPEN DATA"):
                 with st.expander(
                     f"{int(stock['rank'])}. "
                     f"{stock['symbol']} - "
-                    f"{stock['trend_signal']}"
+                    f"{stock.get('trend_signal', 'NEUTRAL')}"
                 ):
 
                     c1, c2, c3 = st.columns(3)
